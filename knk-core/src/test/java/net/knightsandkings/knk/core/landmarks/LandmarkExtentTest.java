@@ -67,6 +67,7 @@ class LandmarkExtentTest {
         assertEquals(List.of("town_1"), model.regionIds());
         assertEquals(2, model.domainId());
         assertEquals("Rivia", model.domainName());
+        assertEquals(3, model.locationId(), "the pin's Location id, so the catalogue leaves it out (#1058)");
     }
 
     @Test

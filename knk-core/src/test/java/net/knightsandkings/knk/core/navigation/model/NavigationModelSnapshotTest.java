@@ -225,4 +225,24 @@ class NavigationModelSnapshotTest {
         assertEquals(List.of("great_hall"), old.get(0).regionIds());
         assertEquals(List.of(), old.get(1).regionIds(), "a radius extent is a point now");
     }
+
+    // ==================== PandiO/knk-workspace#1058: the pin's Location id ====================
+
+    @Test
+    void thePinsLocationIdIsWritten_AndAFileFromBeforeReadsItAsUnknown() throws Exception {
+        NavigationModelSnapshot snapshot = snapshot();
+        Landmark well = new Landmark(19, "Well", "world", 0, 64, 0, List.of(), null, null, true, 1.0, 70);
+        snapshot.write(new NavigationModel(T0, List.of(), List.of(), null, List.of(well)));
+        JsonNode written = new ObjectMapper().readTree(snapshot.file().toFile());
+        assertEquals(70, written.get("landmarks").get(0).get("locationId").asInt());
+        assertEquals(1, written.get("schema").asInt(), "still schema 1: the field is additive");
+        assertEquals(List.of(well), snapshot.read().model().landmarks());
+
+        Files.writeString(snapshot.file(), """
+            {"schema":1,"asOf":"2026-11-18T12:00:00Z","domains":[],"locations":[],
+             "landmarks":[{"id":19,"name":"Well","world":"world","x":0,"y":64,"z":0,"regionIds":[],
+                           "navigationEnabled":true}]}
+            """);
+        assertNull(snapshot.read().model().landmarks().get(0).locationId(), "unknown until the next refresh");
+    }
 }

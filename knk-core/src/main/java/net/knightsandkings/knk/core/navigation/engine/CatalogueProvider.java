@@ -1,10 +1,13 @@
 package net.knightsandkings.knk.core.navigation.engine;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -13,6 +16,7 @@ import net.knightsandkings.knk.core.navigation.destinations.Candidate;
 import net.knightsandkings.knk.core.navigation.destinations.NavigationContext;
 import net.knightsandkings.knk.core.navigation.destinations.Provider;
 import net.knightsandkings.knk.core.navigation.model.DomainPlace;
+import net.knightsandkings.knk.core.navigation.model.Landmark;
 import net.knightsandkings.knk.core.navigation.model.ModelPoint;
 import net.knightsandkings.knk.core.navigation.model.NavigationModel;
 import net.knightsandkings.knk.core.roads.route.RoadNetworkSnapshot;
@@ -23,6 +27,11 @@ import net.knightsandkings.knk.core.roads.route.RoadNetworkSnapshot;
  * Locations of the navigation model, and the labelled streets and named nodes of the player's world's road network -
  * the same entries as today's {@code NavigationDestinations} catalogue, but every place is already in the candidate
  * (the model holds each domain's spawn Location and region), so nothing is looked up at click time (§ 7.1).
+ *
+ * <p>A Location that already is another entry is left out, so {@code /navigate <name>} offers each place once
+ * (PandiO/knk-workspace#1058): a landmark's pin (the landmark is listed by {@link LandmarkProvider}, whatever its pin
+ * is called) and a listed domain's spawn Location that carries the domain's own name ({@code /navigate <domain> spawn}
+ * leads there). Any other named Location, a domain's spawn with another name included, is listed as before.
  *
  * <p>Key forms: {@code domain:<Town|District|Structure>:<id>}, {@code location:<id>}, {@code street:<id>},
  * {@code node:<id>}. Order inside the list: domains, then Locations, then streets, then nodes (today's catalogue
@@ -48,7 +57,7 @@ public final class CatalogueProvider implements Provider {
 
     private NavigationModel builtFor;
     private List<Candidate> modelPart = List.of();
-    private final Map<String, Built> networkParts = new java.util.HashMap<>();
+    private final Map<String, Built> networkParts = new HashMap<>();
 
     private record Built(RoadNetworkSnapshot snapshot, List<Candidate> candidates) {
     }
@@ -101,22 +110,61 @@ public final class CatalogueProvider implements Provider {
 
     // ==================== candidates ====================
 
-    /** The domains and Locations of {@code model}. */
+    /** The domains and Locations of {@code model}, without the Locations that already are another entry. */
     public static List<Candidate> fromModel(NavigationModel model) {
         List<Candidate> out = new ArrayList<>();
+        Map<Integer, List<String>> spawnNames = new HashMap<>();
         for (DomainPlace domain : model.domains()) {
             Candidate candidate = domain(domain);
             if (candidate != null) {
                 out.add(candidate);
+                domain.spawnPoint().map(ModelPoint::id).ifPresent(spawnId ->
+                    spawnNames.computeIfAbsent(spawnId, id -> new ArrayList<>()).add(domain.name()));
             }
         }
+        Set<Integer> pins = landmarkPins(model);
         for (ModelPoint location : model.locations()) {
+            if (isListedElsewhere(location, pins, spawnNames)) {
+                continue;
+            }
             Candidate candidate = location(location);
             if (candidate != null) {
                 out.add(candidate);
             }
         }
         return out;
+    }
+
+    /** The Location ids of the model's landmark pins (each landmark is listed by {@link LandmarkProvider}). */
+    static Set<Integer> landmarkPins(NavigationModel model) {
+        Set<Integer> pins = new HashSet<>();
+        for (Landmark landmark : model.landmarks()) {
+            if (landmark.locationId() != null) {
+                pins.add(landmark.locationId());
+            }
+        }
+        return pins;
+    }
+
+    /**
+     * Whether {@code location} is already another entry: a landmark's pin, or the spawn Location of a listed domain
+     * whose name it carries (ignoring case and outer spaces).
+     */
+    private static boolean isListedElsewhere(ModelPoint location, Set<Integer> pins,
+                                             Map<Integer, List<String>> spawnNames) {
+        if (location.id() == null) {
+            return false;
+        }
+        if (pins.contains(location.id())) {
+            return true;
+        }
+        String name = location.name() == null ? "" : location.name().trim();
+        for (String domainName : spawnNames.getOrDefault(location.id(), List.of())) {
+            if (domainName.trim().equalsIgnoreCase(name)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** The labelled streets and named nodes of {@code world}'s network. */

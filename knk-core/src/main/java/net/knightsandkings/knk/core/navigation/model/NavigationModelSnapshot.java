@@ -73,13 +73,16 @@ public final class NavigationModelSnapshot {
     /**
      * A landmark. Since PandiO/knk-workspace#985 its area is {@code regionIds} (main region first); a file written
      * before has {@code extent} and {@code regionId} instead (read: a {@code REGION} extent is that one region, a
-     * {@code RADIUS} or {@code NONE} extent a point, LD08) and they are no longer written.
+     * {@code RADIUS} or {@code NONE} extent a point, LD08) and they are no longer written. Since
+     * PandiO/knk-workspace#1058 it keeps the pin's {@code locationId}; a file written before has none (read: unknown,
+     * until the next refresh) and an older plugin ignores it.
      */
     record LandmarkFile(int id, String name, String world, double x, double y, double z,
                         @JsonInclude(JsonInclude.Include.NON_NULL) List<String> regionIds,
                         @JsonInclude(JsonInclude.Include.NON_NULL) String extent,
                         @JsonInclude(JsonInclude.Include.NON_NULL) String regionId,
-                        Integer domainId, String domainName, boolean navigationEnabled, Double preference) {
+                        Integer domainId, String domainName, boolean navigationEnabled, Double preference,
+                        @JsonInclude(JsonInclude.Include.NON_NULL) Integer locationId) {
 
         /** The area's regions: {@code regionIds}, else the region of an old {@code REGION} extent, else none. */
         List<String> areaRegionIds() {
@@ -178,7 +181,7 @@ public final class NavigationModelSnapshot {
             c.item().nameMatch().name(), c.siegeEnabled(), c.generalEnabled(), c.generalTargets());
         List<LandmarkFile> landmarks = model.landmarks().stream()
             .map(l -> new LandmarkFile(l.id(), l.name(), l.world(), l.x(), l.y(), l.z(), l.regionIds(), null, null,
-                l.domainId(), l.domainName(), l.navigationEnabled(), l.preference()))
+                l.domainId(), l.domainName(), l.navigationEnabled(), l.preference(), l.locationId()))
             .toList();
         return new SnapshotFile(SCHEMA, model.asOf().toString(), domains, locations, compass, landmarks);
     }
@@ -212,7 +215,8 @@ public final class NavigationModelSnapshot {
         for (LandmarkFile l : stored.landmarks() == null ? List.<LandmarkFile>of() : stored.landmarks()) {
             if (l != null && l.name() != null && l.world() != null) {
                 landmarks.add(new Landmark(l.id(), l.name(), l.world(), l.x(), l.y(), l.z(), l.areaRegionIds(),
-                    l.domainId(), l.domainName(), l.navigationEnabled(), Landmark.preference(l.preference())));
+                    l.domainId(), l.domainName(), l.navigationEnabled(), Landmark.preference(l.preference()),
+                    l.locationId()));
             }
         }
         return new NavigationModel(asOf, domains, locations, compass, landmarks);
