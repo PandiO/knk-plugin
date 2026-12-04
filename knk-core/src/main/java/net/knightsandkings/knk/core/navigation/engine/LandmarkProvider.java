@@ -23,9 +23,10 @@ import net.knightsandkings.knk.core.navigation.model.NavigationModel;
  * {@value #ID}. The place follows the area (landmark-domain DESIGN § 7.1 item 4, LD22, PandiO/knk-workspace#985): a
  * landmark with regions is its main region with the area's other regions ({@link Candidate.Place.Region}, arrival is
  * WorldGuard containment in any of them, the routing goal the main region), a point-only landmark the pin within
- * {@code arrive-distance}. The navigation catalogue leaves {@code Landmark} domains out, so each landmark is one
- * destination. Landmarks of every world are offered; the engine lists another world's apart (E11), and the
- * exclusive scopes above World hide them (E2). Answers from the model only (§ 7.1); the list is built once per model.
+ * {@code arrive-distance}. The navigation catalogue leaves {@code Landmark} domains and the landmarks' pin Locations
+ * out (PandiO/knk-workspace#1058), so each landmark is one destination. Landmarks of every world are offered; the
+ * engine lists another world's apart (E11), and the exclusive scopes above World hide them (E2). Answers from the
+ * model only (§ 7.1); the list is built once per model.
  */
 public final class LandmarkProvider implements Provider {
 

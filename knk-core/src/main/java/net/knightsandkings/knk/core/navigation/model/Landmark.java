@@ -24,9 +24,14 @@ import java.util.Objects;
  * @param preference        the walk-cost multiplier inside the area (off-road phase 5.2, PandiO/knk-workspace#709,
  *                          DESIGN § 5.4.3; the API allows 0.25 to 4.0); 1.0 (no weight) when missing, not finite or
  *                          not above 0
+ * @param locationId        the pin's Location id (a Location of the landmark's own, landmark-domain DESIGN § 6); null
+ *                          when unknown (a snapshot from before PandiO/knk-workspace#1058). The navigation catalogue
+ *                          leaves that Location out, so the landmark is one destination and not also a
+ *                          {@code location:} one.
  */
 public record Landmark(int id, String name, String world, double x, double y, double z, List<String> regionIds,
-                       Integer domainId, String domainName, boolean navigationEnabled, double preference) {
+                       Integer domainId, String domainName, boolean navigationEnabled, double preference,
+                       Integer locationId) {
 
     /** No weight: a {@code preference} of 1.0. */
     public static final double NO_PREFERENCE = 1.0;
@@ -38,10 +43,16 @@ public record Landmark(int id, String name, String world, double x, double y, do
         preference = preference(preference);
     }
 
-    /** A landmark without a preference weight (1.0). */
+    /** A landmark whose pin's Location id is not known. */
+    public Landmark(int id, String name, String world, double x, double y, double z, List<String> regionIds,
+                    Integer domainId, String domainName, boolean navigationEnabled, double preference) {
+        this(id, name, world, x, y, z, regionIds, domainId, domainName, navigationEnabled, preference, null);
+    }
+
+    /** A landmark without a preference weight (1.0) whose pin's Location id is not known. */
     public Landmark(int id, String name, String world, double x, double y, double z, List<String> regionIds,
                     Integer domainId, String domainName, boolean navigationEnabled) {
-        this(id, name, world, x, y, z, regionIds, domainId, domainName, navigationEnabled, NO_PREFERENCE);
+        this(id, name, world, x, y, z, regionIds, domainId, domainName, navigationEnabled, NO_PREFERENCE, null);
     }
 
     /** A stored or sent preference as the model holds it: missing, not finite or not above 0 is {@link #NO_PREFERENCE}. */
@@ -82,7 +93,8 @@ public record Landmark(int id, String name, String world, double x, double y, do
 
     /** The same landmark with the area's regions {@code ids} (the game server's resolved union). */
     public Landmark withRegionIds(List<String> ids) {
-        return new Landmark(id, name, world, x, y, z, ids, domainId, domainName, navigationEnabled, preference);
+        return new Landmark(id, name, world, x, y, z, ids, domainId, domainName, navigationEnabled, preference,
+            locationId);
     }
 
     /** Whether this landmark weights walk cells: an area and a preference other than 1.0. */

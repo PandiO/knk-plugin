@@ -70,7 +70,7 @@ public record KnkLandmark(int id, String name, Integer locationId, String world,
             return null;
         }
         return new Landmark(id, name, world, x, y, z, areaRegionIds(), parentDomainId, parentDomainName, navigationEnabled,
-            preference);
+            preference, locationId);
     }
 
     private static String blankToNull(String s) {

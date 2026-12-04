@@ -111,7 +111,8 @@ class LandmarksApiImplTest {
         assertTrue(tower.showEnterLeaveMessages());
         assertEquals(0.8, tower.preference());
         assertEquals(new Landmark(41, "Throne room", "world", 100.5, 72.0, -40.5, List.of("domain_41", "domain_41_sub_3"), 9,
-            "Rivia", true, 0.8), tower.toModel(), "the area's union and the preference reach the model");
+            "Rivia", true, 0.8, 31), tower.toModel(),
+            "the area's union, the preference and the pin's Location id (#1058) reach the model");
 
         KnkLandmark cross = landmarks.get(1);
         assertEquals(LandmarkAreaKind.LINKED_DOMAIN, cross.areaKind());
