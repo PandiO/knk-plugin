@@ -8,8 +8,13 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 import net.knightsandkings.knk.core.domain.roads.RoadNode;
 import net.knightsandkings.knk.core.domain.roads.RoadNodeKind;
@@ -175,9 +180,87 @@ class RoadAdminCommandTest {
         }
 
         private List<String> messages() {
+            return messages(console);
+        }
+
+        private List<String> messages(CommandSender sender) {
             ArgumentCaptor<Component> captor = ArgumentCaptor.forClass(Component.class);
-            verify(console, org.mockito.Mockito.atLeastOnce()).sendMessage(captor.capture());
+            verify(sender, org.mockito.Mockito.atLeastOnce()).sendMessage(captor.capture());
             return captor.getAllValues().stream().map(RoadAdminCommandTest::plain).toList();
+        }
+
+        /** A logger that keeps its records instead of printing them (the plugin logger in production, #1063). */
+        private List<LogRecord> captureConsoleLog() {
+            Logger log = Logger.getAnonymousLogger();
+            log.setUseParentHandlers(false);
+            List<LogRecord> records = new ArrayList<>();
+            log.addHandler(new Handler() {
+                @Override
+                public void publish(LogRecord record) {
+                    records.add(record);
+                }
+
+                @Override
+                public void flush() {
+                }
+
+                @Override
+                public void close() {
+                }
+            });
+            command.setConsoleLog(log);
+            return records;
+        }
+
+        @Test
+        void aPlayersStatusIsAlsoWrittenToTheConsoleAsPlainText() {
+            // PandiO/knk-workspace#1063: the developer copies the output out of latest.log instead of screenshots
+            List<LogRecord> records = captureConsoleLog();
+            when(player.hasPermission(RoadAdminCommand.NODE)).thenReturn(true);
+            when(player.getName()).thenReturn("Pandi");
+            when(navigation.walkMeasurementLines(RoadAdminCommand.WALK_RECENT))
+                .thenReturn(List.of("no searches since the last reset"));
+            when(navigation.walkLinkStatusLines())
+                .thenReturn(List.of("walk links: 9 routes planned, 7 with links (10 links), 35 offered"));
+
+            command.execute(player, new String[] {"status"});
+
+            List<String> shown = messages(player);
+            assertEquals(1, records.size(), "one record, so the block stays together in latest.log");
+            LogRecord record = records.get(0);
+            assertEquals(Level.INFO, record.getLevel());
+            List<String> logged = record.getMessage().lines().toList();
+            assertEquals("/knk road status, run by Pandi:", logged.get(0));
+            assertEquals(shown, logged.subList(1, logged.size()), "every line the player saw, in order");
+            assertTrue(logged.contains("walk links: 9 routes planned, 7 with links (10 links), 35 offered"), logged.toString());
+            assertTrue(logged.contains("walk search: no searches since the last reset"), logged.toString());
+            assertTrue(record.getMessage().indexOf('§') < 0, "no colour codes: " + record.getMessage());
+        }
+
+        @Test
+        void theConsolesOwnStatusIsNotWrittenTwice() {
+            List<LogRecord> records = captureConsoleLog();
+            when(navigation.walkMeasurementLines(RoadAdminCommand.WALK_RECENT))
+                .thenReturn(List.of("no searches since the last reset"));
+
+            command.execute(console, new String[] {"status"});
+
+            assertTrue(messages().contains("walk search: no searches since the last reset"), messages().toString());
+            assertEquals(List.of(), records, "the console already shows its own output");
+        }
+
+        @Test
+        void resetAndRefusalsAreNotCopiedToTheConsole() {
+            List<LogRecord> records = captureConsoleLog();
+            when(player.hasPermission(RoadAdminCommand.NODE)).thenReturn(true);
+
+            command.execute(player, new String[] {"status", "reset"});
+            command.execute(player, new String[] {"status", "clear"});
+            when(player.hasPermission(RoadAdminCommand.NODE)).thenReturn(false);
+            command.execute(player, new String[] {"status"});
+
+            verify(navigation).resetWalkMeasurements();
+            assertEquals(List.of(), records);
         }
 
         @Test
