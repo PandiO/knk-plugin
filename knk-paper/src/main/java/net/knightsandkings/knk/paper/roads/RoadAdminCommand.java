@@ -15,12 +15,15 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.function.BiPredicate;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.logging.Logger;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.command.CommandSender;
+import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.entity.Player;
 
 import net.knightsandkings.knk.core.domain.common.PagedQuery;
@@ -50,6 +53,7 @@ import net.knightsandkings.knk.core.roads.survey.ProposedProfile;
 import net.knightsandkings.knk.paper.commands.CommandMetadata;
 import net.knightsandkings.knk.paper.commands.SubcommandExecutor;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 
 /**
  * {@code /knk road …} - the road network's in-game admin tools (DESIGN §7, plan Phase 3
@@ -101,6 +105,8 @@ public class RoadAdminCommand implements SubcommandExecutor {
     private volatile Supplier<LiveEdgeTags> liveTags = () -> null;
     /** Off-road phase 7 step 1 (#712): {@code plazaline}; null when not wired. */
     private volatile net.knightsandkings.knk.paper.navigation.PlazaLinePreview plazaLines;
+    /** PandiO/knk-workspace#1063: where a player's {@code /knk road status} is copied as plain text; null = nowhere. */
+    private volatile Logger consoleLog;
 
     public RoadAdminCommand(RoadNetworkQueryApi queryApi, RoadNetworkCommandApi commandApi, StreetsQueryApi streetsQueryApi,
                             Executor mainThread, BiPredicate<Player, String> knkPermission,
@@ -1369,6 +1375,14 @@ public class RoadAdminCommand implements SubcommandExecutor {
         this.liveTags = liveTags == null ? () -> null : liveTags;
     }
 
+    /**
+     * PandiO/knk-workspace#1063: the plugin logger. A player's {@code /knk road status} is also written there (plain
+     * text, so it lands in {@code logs/latest.log} and can be copied out); null writes nothing.
+     */
+    public void setConsoleLog(Logger consoleLog) {
+        this.consoleLog = consoleLog;
+    }
+
     /** Off-road navigation phase 7 step 1 (#712): the plaza-line preview; null leaves the subcommand unavailable. */
     public void setPlazaLines(net.knightsandkings.knk.paper.navigation.PlazaLinePreview plazaLines) {
         this.plazaLines = plazaLines;
@@ -1460,50 +1474,64 @@ public class RoadAdminCommand implements SubcommandExecutor {
             sender.sendMessage(RoadMessages.good("Walk-search measurements cleared; /knk road status shows the next searches."));
             return;
         }
+        // PandiO/knk-workspace#1063: every line also goes to the console when someone other than the console ran it
+        List<Component> shown = new ArrayList<>();
+        Consumer<Component> out = line -> {
+            sender.sendMessage(line);
+            shown.add(line);
+        };
+        try {
+            statusLines(out);
+        } finally {
+            copyToConsole(consoleLog, sender, shown);
+        }
+    }
+
+    private void statusLines(Consumer<Component> out) {
         RoadNetworkCache c = cache.get();
-        sender.sendMessage(RoadMessages.prefixed(Component.text("Road navigation: enabled", RoadMessages.HIGHLIGHT)));
+        out.accept(RoadMessages.prefixed(Component.text("Road navigation: enabled", RoadMessages.HIGHLIGHT)));
         for (World world : Bukkit.getWorlds()) {
             RoadNetworkSnapshot snapshot = c.snapshot(world.getName());
             if (snapshot.isEmpty() && c.tiles(world.getName()).isEmpty()) {
                 continue;
             }
-            sender.sendMessage(RoadMessages.field(world.getName(), snapshot.nodeCount() + " nodes, " + snapshot.edgeCount() + " edges, "
+            out.accept(RoadMessages.field(world.getName(), snapshot.nodeCount() + " nodes, " + snapshot.edgeCount() + " edges, "
                 + c.tiles(world.getName()).size() + " tiles, " + snapshot.streets().size() + " streets"));
         }
-        sender.sendMessage(RoadMessages.field("profiles", c.profiles().size() + " (" + c.profiles().stream().filter(RoadProfile::enabled).count() + " enabled)"));
+        out.accept(RoadMessages.field("profiles", c.profiles().size() + " (" + c.profiles().stream().filter(RoadProfile::enabled).count() + " enabled)"));
         RoadDirtyTracker tracker = dirtyTracker.get();
         if (tracker != null) {
-            sender.sendMessage(RoadMessages.field("dirty", tracker.dirtyTiles().pendingCount() + " tile(s) waiting for the next flush; "
+            out.accept(RoadMessages.field("dirty", tracker.dirtyTiles().pendingCount() + " tile(s) waiting for the next flush; "
                 + tracker.dirtyTiles().roadCells().size() + " road cells watched"));
         }
         RoadOverlayRenderer renderer = overlay.get();
         if (renderer != null) {
-            sender.sendMessage(RoadMessages.field("overlay", renderer.viewerCount() + " viewer(s)"));
+            out.accept(RoadMessages.field("overlay", renderer.viewerCount() + " viewer(s)"));
         }
         RoadBuildQueue queue = builds.get();
         if (queue != null) {
-            sender.sendMessage(RoadMessages.field("build queue", queue.describe()));
+            out.accept(RoadMessages.field("build queue", queue.describe()));
         }
         RoadSurveyService service = surveys.get();
         if (service != null) {
-            sender.sendMessage(RoadMessages.field("surveys", service.activeCount() + " walking"));
+            out.accept(RoadMessages.field("surveys", service.activeCount() + " walking"));
         }
         net.knightsandkings.knk.paper.navigation.NavigationService nav = navigation.get();
         if (nav != null) {
-            sender.sendMessage(RoadMessages.field("walk paths", nav.walkStatus()));
+            out.accept(RoadMessages.field("walk paths", nav.walkStatus()));
             String plazaLines = nav.plazaLineStatus();
             if (plazaLines != null) {
-                sender.sendMessage(RoadMessages.field("plaza lines", plazaLines));
+                out.accept(RoadMessages.field("plaza lines", plazaLines));
             }
-            sendWalkMeasurements(sender, nav.walkMeasurementLines(WALK_RECENT));
+            sendWalkMeasurements(out, nav.walkMeasurementLines(WALK_RECENT));
             for (String line : nav.walkLinkStatusLines()) { // off-road phase 2 (#705), with navigation.walk-links on
                 int colon = line.indexOf(": ");
-                sender.sendMessage(RoadMessages.field(line.substring(0, colon), line.substring(colon + 2)));
+                out.accept(RoadMessages.field(line.substring(0, colon), line.substring(colon + 2)));
             }
         }
         LiveEdgeTags tags = liveTags.get();
         if (tags != null) {
-            sender.sendMessage(RoadMessages.field("live tags", tags.describe()));
+            out.accept(RoadMessages.field("live tags", tags.describe()));
         }
     }
 
@@ -1511,11 +1539,27 @@ public class RoadAdminCommand implements SubcommandExecutor {
      * The walk-search lines of {@link net.knightsandkings.knk.core.roads.walk.WalkMeasurements#describe}: the summary
      * as "walk search", the spreads as "walk cost", the newest requests as "walk recent".
      */
-    static void sendWalkMeasurements(CommandSender sender, List<String> lines) {
+    static void sendWalkMeasurements(Consumer<Component> out, List<String> lines) {
         for (int i = 0; i < lines.size(); i++) {
             String label = i == 0 ? "walk search" : i <= 3 ? "walk cost" : "walk recent";
-            sender.sendMessage(RoadMessages.field(label, lines.get(i)));
+            out.accept(RoadMessages.field(label, lines.get(i)));
         }
+    }
+
+    /**
+     * PandiO/knk-workspace#1063: writes the {@code status} lines a player (or any sender but the console) was shown to
+     * {@code log} as one INFO record, plain text without colours, under a header naming the sender, so the block lands
+     * in {@code logs/latest.log} in one piece. The console already sees its own output, so its runs are not copied.
+     */
+    static void copyToConsole(Logger log, CommandSender sender, List<Component> lines) {
+        if (log == null || lines.isEmpty() || sender instanceof ConsoleCommandSender) {
+            return;
+        }
+        StringBuilder text = new StringBuilder("/knk road status, run by ").append(sender.getName()).append(':');
+        for (Component line : lines) {
+            text.append(System.lineSeparator()).append(PlainTextComponentSerializer.plainText().serialize(line));
+        }
+        log.info(text.toString());
     }
 
     /**

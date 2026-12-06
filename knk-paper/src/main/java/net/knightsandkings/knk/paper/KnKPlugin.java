@@ -3659,6 +3659,8 @@ public class KnKPlugin extends JavaPlugin {
             roadAdmin.setNavigation(() -> navigationService, () -> navigationDestinations);
             roadAdmin.setProposals(() -> roadProposals);
             roadAdmin.setLiveTags(() -> liveEdgeTags);
+            // PandiO/knk-workspace#1063: a player's /knk road status also goes to the console (latest.log) for export
+            roadAdmin.setConsoleLog(getLogger());
             // Off-road navigation phase 7 step 1 (PandiO/knk-workspace#712): /knk road plazaline previews plaza lines
             // for staff, with navigation.plaza-lines off; the trail does not use them yet
             roadAdmin.setPlazaLines(new net.knightsandkings.knk.paper.navigation.PlazaLinePreview(this,
