@@ -36,4 +36,4 @@ scripts, ports, seed changes. -->
 
 ## Changelog
 
-- [ ] Entry in knk-workspace `docs/CHANGELOG.md` at merge (player sentence first, then detail and admin steps)
+- [ ] Fragment knk-workspace `docs/changelog.d/<issue>-<slug>.md` on the feature's knk-workspace branch (player sentence first, then detail and admin steps; work finishing into `next`: entry in `docs/CHANGELOG.md`)
